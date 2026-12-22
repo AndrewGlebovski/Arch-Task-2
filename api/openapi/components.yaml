@@ -1,0 +1,132 @@
+components:
+  parameters:
+    SubmissionIDPath:
+      name: submission_id
+      in: path
+      required: true
+      description: Submission identifier (UUID)
+      schema:
+        type: string
+        format: uuid
+      example: 550e8400-e29b-41d4-a716-446655440000
+
+    AssignmentIDPath:
+      name: assignment_id
+      in: path
+      required: true
+      description: Assignment identifier
+      schema:
+        type: string
+      example: lab1
+
+  responses:
+    BadRequest:
+      description: Invalid input (missing field, malformed multipart, …)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: not_found
+              message: submission not found
+
+    FileTooLarge:
+      description: Uploaded file exceeds the configured maximum (50 MB)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: file_too_large
+              message: file exceeds maximum allowed size
+
+  schemas:
+    Submission:
+      type: object
+      required: [submission_id, file_id, student, assignment_id, filename, size, created_at]
+      properties:
+        submission_id:
+          type: string
+          format: uuid
+        file_id:
+          type: string
+          format: uuid
+        student:
+          type: string
+        assignment_id:
+          type: string
+        filename:
+          type: string
+        size:
+          type: integer
+          format: int64
+          description: Size in bytes
+        created_at:
+          type: string
+          format: date-time
+
+    Check:
+      type: object
+      required: [check, passed, message]
+      properties:
+        check:
+          type: string
+          enum: [non_empty, archive_valid, has_readme]
+        passed:
+          type: boolean
+        message:
+          type: string
+
+    Report:
+      type: object
+      required: [submission_id, assignment_id, student, file_id, filename, status, success, details, created_at]
+      properties:
+        submission_id:
+          type: string
+        assignment_id:
+          type: string
+        student:
+          type: string
+        file_id:
+          type: string
+        filename:
+          type: string
+        status:
+          type: string
+          enum: [ok, warning, failed]
+          description: |
+            - `ok` — all checks passed.
+            - `warning` — critical checks passed, but a non-critical check failed.
+            - `failed` — at least one critical check failed.
+        success:
+          type: boolean
+          description: '`true` iff `status == "ok"`'
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/Check'
+        created_at:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
