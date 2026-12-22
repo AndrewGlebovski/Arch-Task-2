@@ -1,0 +1,208 @@
+openapi: 3.0.3
+info:
+  title: FizBuild API Gateway
+  version: 1.0.0
+  description: |
+    Public API for **FizBuild** — a system for accepting student submissions
+    (labs / homework), storing artifacts, running synchronous build analysis,
+    and providing reports and per-assignment summaries for teachers.
+
+    The Gateway is the single entry point for clients. It orchestrates
+    synchronous calls to:
+    - **File Storing Service** — artifact storage + submission metadata.
+    - **File Analysis Service** — build heuristics + report storage.
+
+tags:
+  - name: Submissions
+    description: Submission lifecycle (upload, read, reanalyze)
+  - name: Assignments
+    description: Per-assignment analytics for teachers
+
+paths:
+  /api/v1/submissions:
+    post:
+      tags: [Submissions]
+      operationId: submitWork
+      summary: Submit student work
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [student, assignment_id, file]
+              properties:
+                student:
+                  type: string
+                  description: Student identifier (login / student ID)
+                assignment_id:
+                  type: string
+                  description: Assignment identifier
+                file:
+                  type: string
+                  format: binary
+                  description: Archive (`.zip`, `.tar.gz`) or a single source file. Max 50 MB.
+      responses:
+        '201':
+          description: Submission saved and analyzed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitResult'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '413':
+          $ref: './components.yaml#/components/responses/FileTooLarge'
+        '503':
+          description: |
+            Downstream service unavailable.
+
+            - `code: store_unavailable` — Store is unreachable; nothing was saved.
+            - `code: analysis_unavailable` — Store saved the submission, but Analyze failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DownstreamUnavailableResponse'
+
+  /api/v1/submissions/{id}:
+    get:
+      tags: [Submissions]
+      operationId: getSubmission
+      summary: Get submission and its report
+      parameters:
+        - $ref: './components.yaml#/components/parameters/SubmissionIDPath'
+      responses:
+        '200':
+          description: Submission found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionView'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '503':
+          description: Store is unreachable (cannot fetch submission)
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+
+  /api/v1/submissions/{id}/reanalyze:
+    post:
+      tags: [Submissions]
+      operationId: reanalyzeSubmission
+      summary: Re-run analysis for an existing submission
+      parameters:
+        - $ref: './components.yaml#/components/parameters/SubmissionIDPath'
+      responses:
+        '200':
+          description: Report recomputed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmitResult'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '503':
+          description: Store or Analyze is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+
+  /api/v1/assignments/{assignment_id}/reports:
+    get:
+      tags: [Assignments]
+      operationId: getAssignmentReports
+      summary: Per-assignment summary for teachers
+      parameters:
+        - $ref: './components.yaml#/components/parameters/AssignmentIDPath'
+      responses:
+        '200':
+          description: Summary returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentReportsResponse'
+        '503':
+          description: Analyze is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    SubmitResult:
+      type: object
+      required: [submission, report]
+      properties:
+        submission:
+          $ref: './components.yaml#/components/schemas/Submission'
+        report:
+          $ref: './components.yaml#/components/schemas/Report'
+
+    SubmissionView:
+      type: object
+      required: [submission]
+      properties:
+        submission:
+          $ref: './components.yaml#/components/schemas/Submission'
+        report:
+          allOf:
+            - $ref: './components.yaml#/components/schemas/Report'
+          nullable: true
+        warning:
+          type: string
+          description: Present only when a report is missing / Analyze is unavailable
+
+    AssignmentReportsResponse:
+      type: object
+      required: [assignment_id, total, success_count, failed_count, submissions]
+      properties:
+        assignment_id:
+          type: string
+        total:
+          type: integer
+        success_count:
+          type: integer
+        failed_count:
+          type: integer
+        submissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssignmentReportItem'
+
+    AssignmentReportItem:
+      type: object
+      required: [submission_id, student, status, success, created_at]
+      properties:
+        submission_id:
+          type: string
+        student:
+          type: string
+        status:
+          type: string
+          enum: [ok, warning, failed]
+        success:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    DownstreamUnavailableResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [store_unavailable, analysis_unavailable]
+            message:
+              type: string
+            submission_id:
+              type: string
+              description: Present only when `code == analysis_unavailable`

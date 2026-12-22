@@ -1,0 +1,155 @@
+openapi: 3.0.3
+info:
+  title: FizBuild File Storing Service
+  version: 1.0.0
+  description: |
+    Internal service responsible for:
+    - receiving uploaded artifacts
+    - persisting file bytes on disk
+    - storing submission metadata (student, assignment, filename, size)
+
+tags:
+  - name: Files
+    description: Artifact storage
+  - name: Submissions
+    description: Submission metadata
+
+paths:
+  /api/v1/files:
+    post:
+      tags: [Files]
+      operationId: saveFile
+      summary: Save an uploaded file and register a submission
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [student, assignment_id, file]
+              properties:
+                student:
+                  type: string
+                  example: ivanov
+                assignment_id:
+                  type: string
+                  example: lab1
+                file:
+                  type: string
+                  format: binary
+                  description: Archive or source file. Max 50 MB.
+      responses:
+        '201':
+          description: File saved and submission created
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/Submission'
+        '400':
+          description: Invalid multipart form or missing required field
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: Duplicate submission_id or file_id
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+        '413':
+          description: File exceeds 50 MB
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+
+  /api/v1/files/{id}:
+    get:
+      tags: [Files]
+      operationId: getFileMetadata
+      summary: Get submission metadata by file_id
+      parameters:
+        - $ref: '#/components/parameters/FileIDPath'
+      responses:
+        '200':
+          description: Metadata found
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/Submission'
+        '404':
+          description: No submission owns this file_id
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+
+  /api/v1/files/{id}/raw:
+    get:
+      tags: [Files]
+      operationId: getFileRaw
+      summary: Download raw file bytes
+      parameters:
+        - $ref: '#/components/parameters/FileIDPath'
+      responses:
+        '200':
+          description: File bytes
+          headers:
+            Content-Disposition:
+              description: Original filename
+              schema:
+                type: string
+            Content-Length:
+              description: File size in bytes
+              schema:
+                type: integer
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: file_id not found
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+        '500':
+          description: Metadata exists but file content is missing on disk
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+
+  /api/v1/submissions/{id}:
+    get:
+      tags: [Submissions]
+      operationId: getSubmission
+      summary: Get submission metadata by submission_id
+      parameters:
+        - $ref: './components.yaml#/components/parameters/SubmissionIDPath'
+      responses:
+        '200':
+          description: Submission found
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/Submission'
+        '404':
+          description: Submission not found
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    FileIDPath:
+      name: id
+      in: path
+      required: true
+      description: File identifier (UUID)
+      schema:
+        type: string
+        format: uuid

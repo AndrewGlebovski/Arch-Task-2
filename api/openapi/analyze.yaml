@@ -1,0 +1,102 @@
+openapi: 3.0.3
+info:
+  title: FizBuild File Analysis Service
+  version: 1.0.0
+  description: |
+    Internal service responsible for:
+    - fetching artifact bytes from File Storing Service
+    - running heuristics
+    - storing and exposing build reports
+
+tags:
+  - name: Reports
+    description: Build reports and analysis
+
+paths:
+  /api/v1/reports/{submission_id}:
+    put:
+      tags: [Reports]
+      operationId: upsertReport
+      summary: Analyze a submission and upsert its report
+      parameters:
+        - $ref: './components.yaml#/components/parameters/SubmissionIDPath'
+      responses:
+        '200':
+          description: Report created or updated
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/Report'
+        '404':
+          description: Submission or its file not found in Store
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+        '413':
+          description: File exceeds the maximum allowed size (50 MB)
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+        '503':
+          description: File Storing Service is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+    get:
+      tags: [Reports]
+      operationId: getReport
+      summary: Get a build report
+      parameters:
+        - $ref: './components.yaml#/components/parameters/SubmissionIDPath'
+      responses:
+        '200':
+          description: Report found
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/Report'
+        '404':
+          description: No report for this submission yet
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/ErrorResponse'
+
+  /api/v1/assignments/{assignment_id}/reports:
+    get:
+      tags: [Reports]
+      operationId: listReportsByAssignment
+      summary: List all reports for an assignment
+      parameters:
+        - $ref: './components.yaml#/components/parameters/AssignmentIDPath'
+      responses:
+        '200':
+          description: Reports returned (possibly empty)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentReports'
+                empty:
+                  summary: No reports yet
+                  value:
+                    assignment_id: lab99
+                    total: 0
+                    reports: []
+
+components:
+  schemas:
+    AssignmentReports:
+      type: object
+      required: [assignment_id, total, reports]
+      properties:
+        assignment_id:
+          type: string
+        total:
+          type: integer
+        reports:
+          type: array
+          items:
+            $ref: './components.yaml#/components/schemas/Report'
